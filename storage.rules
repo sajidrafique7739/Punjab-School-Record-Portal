@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function profile() { return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data; }
+    function activeSchoolUser(schoolId) {
+      return signedIn() && profile().active == true && profile().schoolId == schoolId && profile().role in ['school_admin', 'teacher'];
+    }
+    match /schoolFiles/{schoolId}/{fileName} {
+      allow read: if activeSchoolUser(schoolId) || (signedIn() && profile().active == true && profile().role == 'super_admin');
+      allow create: if signedIn() && profile().active == true && profile().role == 'school_admin' && profile().schoolId == schoolId
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/jpeg|image/png|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document|application/vnd.ms-excel|application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      allow update, delete: if false;
+    }
+  }
+}

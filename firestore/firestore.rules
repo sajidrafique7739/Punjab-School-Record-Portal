@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function activeUser() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && profile().active == true; }
+    function isSuperAdmin() { return activeUser() && profile().role == 'super_admin'; }
+    function isSchoolAdmin(schoolId) { return activeUser() && profile().role == 'school_admin' && profile().schoolId == schoolId; }
+    function isTeacherFor(teacherId) { return activeUser() && profile().role == 'teacher' && profile().teacherId == teacherId; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isSuperAdmin());
+      // User role, active state and school linkage must be provisioned by a trusted admin process.
+      allow create, update, delete: if false;
+    }
+    match /schools/{schoolId} {
+      allow read: if isSuperAdmin() || isSchoolAdmin(schoolId);
+      allow write: if false; // approvals/suspensions are privileged server operations
+    }
+    match /schoolApplications/{applicationId} {
+      allow read: if isSuperAdmin();
+      allow create, update, delete: if false; // application submission/review uses trusted server operations
+    }
+    match /systemSettings/{settingId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // registration controls must be changed by trusted server code
+    }
+    match /auditLogs/{logId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // audit events are server generated
+    }
+    match /students/{studentId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().schoolId == resource.data.schoolId && profile().role == 'school_admin');
+      allow create: if activeUser() && profile().role == 'school_admin' && request.resource.data.schoolId == profile().schoolId && request.resource.data.status == 'active' && request.resource.data.createdBy == request.auth.uid;
+      allow update: if activeUser() && profile().role == 'school_admin' && resource.data.schoolId == profile().schoolId && request.resource.data.schoolId == resource.data.schoolId && request.resource.data.status == resource.data.status && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.get('legacyKey', null) == resource.data.get('legacyKey', null) && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false; // permanent deletion is never allowed from the client
+    }
+    match /deletedStudents/{studentId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().role == 'school_admin' && profile().schoolId == resource.data.schoolId);
+      allow create, update, delete: if false; // archive writes/deletes are server-only; School Admin may read own archive
+    }
+    match /studentHistory/{historyId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().role == 'school_admin' && profile().schoolId == resource.data.schoolId);
+      allow write: if false; // history is reserved for trusted server-side audit events
+    }
+    match /teachers/{teacherId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().role == 'school_admin' && profile().schoolId == resource.data.schoolId) || isTeacherFor(teacherId);
+      allow create: if activeUser() && profile().role == 'school_admin' && request.resource.data.schoolId == profile().schoolId && request.resource.data.createdBy == request.auth.uid;
+      // Existing teacher profiles are changed through updateTeacherRecord callable only.
+      allow update, delete: if false;
+    }
+    match /teacherServiceHistory/{historyId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().role == 'school_admin' && profile().schoolId == resource.data.schoolId) || (activeUser() && profile().role == 'teacher' && profile().schoolId == resource.data.schoolId && profile().teacherId == resource.data.teacherId);
+      allow write: if false;
+    }
+    match /teacherCorrectionRequests/{requestId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().role == 'school_admin' && profile().schoolId == resource.data.schoolId) || (activeUser() && profile().role == 'teacher' && profile().schoolId == resource.data.schoolId && profile().teacherId == resource.data.teacherId);
+      allow write: if false; // callable validates teacher identity and writes request
+    }
+
+    // Academic records: all reads are school-scoped for school users; writes are School Admin only.
+    match /classEnrollments/{recordId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().schoolId == resource.data.schoolId && profile().role in ['school_admin', 'teacher']);
+      allow create: if activeUser() && profile().role == 'school_admin' && request.resource.data.schoolId == profile().schoolId && request.resource.data.createdBy == request.auth.uid && request.resource.data.status == 'active';
+      allow update: if activeUser() && profile().role == 'school_admin' && resource.data.schoolId == profile().schoolId && request.resource.data.schoolId == resource.data.schoolId && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /studentAttendance/{recordId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().schoolId == resource.data.schoolId && profile().role in ['school_admin', 'teacher']);
+      allow create: if activeUser() && profile().role == 'school_admin' && request.resource.data.schoolId == profile().schoolId && request.resource.data.createdBy == request.auth.uid && request.resource.data.status == 'active';
+      allow update: if activeUser() && profile().role == 'school_admin' && resource.data.schoolId == profile().schoolId && request.resource.data.schoolId == resource.data.schoolId && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /studentResults/{recordId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().schoolId == resource.data.schoolId && profile().role in ['school_admin', 'teacher']);
+      allow create: if activeUser() && profile().role == 'school_admin' && request.resource.data.schoolId == profile().schoolId && request.resource.data.createdBy == request.auth.uid && request.resource.data.status == 'active';
+      allow update: if activeUser() && profile().role == 'school_admin' && resource.data.schoolId == profile().schoolId && request.resource.data.schoolId == resource.data.schoolId && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // School operations modules: Markaz targets, funds and document metadata.
+    match /markazTargets/{recordId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().schoolId == resource.data.schoolId && profile().role in ['school_admin', 'teacher']);
+      allow create, update, delete: if false; // writes are validated and audited by callable functions
+    }
+    match /schoolFunds/{recordId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().schoolId == resource.data.schoolId && profile().role in ['school_admin', 'teacher']);
+      allow create, update, delete: if false; // writes are validated and audited by callable functions
+    }
+    match /schoolDocuments/{recordId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().schoolId == resource.data.schoolId && profile().role in ['school_admin', 'teacher']);
+      allow create, update, delete: if false; // writes are validated and audited by callable functions
+    }
+    match /transferRequests/{requestId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().role == 'school_admin' && (profile().schoolId == resource.data.fromSchoolId || profile().schoolId == resource.data.toSchoolId));
+      allow create, update, delete: if false; // all transfer transitions are callable and audited
+    }
+    match /transferHistory/{historyId} {
+      allow read: if isSuperAdmin() || (activeUser() && profile().role == 'school_admin' && (profile().schoolId == resource.data.fromSchoolId || profile().schoolId == resource.data.toSchoolId));
+      allow write: if false;
+    }
+    match /notifications/{notificationId} {
+      allow read: if activeUser() && resource.data.recipientUid == request.auth.uid;
+      allow update: if activeUser() && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt'])
+        && request.resource.data.isRead == true
+        && resource.data.isRead != true
+        && request.resource.data.readAt is timestamp;
+      allow create, delete: if false; // only trusted Cloud Functions may create notices
+    }
+
+    // Default deny. Add explicit per-collection rules after each module's authorization tests.
+    match /{document=**} { allow read, write: if false; }
+  }
+}
