@@ -35,6 +35,35 @@ function audit(uid: string, action: string, entityType: string, entityId: string
   });
 }
 
+// Create safe default registration settings once, through a trusted server function.
+// Security Rules cannot create Firestore documents; this callable is restricted to Super Admins.
+export const initializeRegistrationSettings = onCall({ region }, async (request) => {
+  const uid = requireUid(request); await requireSuperAdmin(uid);
+  const ref = db.doc('systemSettings/registration');
+  let created = false;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) {
+      tx.create(ref, {
+        registrationEnabled: false,
+        signupButtonVisible: false,
+        approvalRequired: true,
+        updatedBy: uid,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      const logRef = db.collection('auditLogs').doc();
+      tx.create(logRef, {
+        actorUid: uid, actorRole: 'super_admin', action: 'registration_settings_initialized',
+        entityType: 'systemSettings', entityId: 'registration',
+        after: { registrationEnabled: false, signupButtonVisible: false, approvalRequired: true },
+        createdAt: FieldValue.serverTimestamp()
+      });
+      created = true;
+    }
+  });
+  return { created, registrationEnabled: false, signupButtonVisible: false, approvalRequired: true };
+});
+
 // Public, read-only registration flags. No private admin settings are exposed.
 export const getPublicRegistrationSettings = onCall({ region }, async () => {
   const snap = await db.doc('systemSettings/registration').get();
