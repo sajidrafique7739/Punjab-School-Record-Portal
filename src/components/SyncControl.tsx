@@ -77,7 +77,7 @@ export default function SyncControl({ user }: Props) {
     return () => { active = false; unsub.forEach(fn => fn()); };
   }, [scope]);
 
-  const sync = useCallback(async (automatic = false) => {
+  const sync = useCallback(async () => {
     if (!db) { setState('offline'); setMessage('Firebase کنفیگر نہیں ہے۔'); return; }
     if (!navigator.onLine) { setState('offline'); setMessage('انٹرنیٹ دستیاب نہیں؛ Firestore کی مقامی کیش دستیاب رہنے پر کام جاری رکھیں۔'); return; }
     if (busyRef.current) return;
@@ -100,7 +100,7 @@ export default function SyncControl({ user }: Props) {
         // Transfers can belong to either side of a school-to-school transaction.
         for (const name of ['transferRequests', 'transferHistory']) {
           for (const side of ['fromSchoolId', 'toSchoolId']) {
-            let tq: Query = query(collection(db, name), where(side, '==', scope.schoolId));
+            const tq: Query = query(collection(db, name), where(side, '==', scope.schoolId));
             const transferSnap = await getDocsFromServer(tq); received += transferSnap.size; checked++;
           }
         }
