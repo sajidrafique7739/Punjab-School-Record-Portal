@@ -13,7 +13,7 @@ export default function SchoolRegistration({ onBack }: { onBack: () => void }) {
   const [message, setMessage] = useState('');
   useEffect(() => {
     if (!functions) { setSettings({ signupButtonVisible: false, registrationEnabled: false }); return; }
-    httpsCallable(functions, 'getPublicRegistrationSettings')<PublicSettings>({}).then(r => setSettings(r.data)).catch(() => setSettings({ signupButtonVisible: false, registrationEnabled: false }));
+    httpsCallable<Record<string, never>, PublicSettings>(functions, 'getPublicRegistrationSettings')({}).then(r => setSettings(r.data)).catch(() => setSettings({ signupButtonVisible: false, registrationEnabled: false }));
   }, []);
   const update = (key: keyof FormData, value: string) => setForm(old => ({ ...old, [key]: value }));
   const submit = async (e: React.FormEvent) => {

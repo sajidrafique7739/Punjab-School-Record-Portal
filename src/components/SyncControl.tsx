@@ -77,7 +77,7 @@ export default function SyncControl({ user }: Props) {
     return () => { active = false; unsub.forEach(fn => fn()); };
   }, [scope]);
 
-  const sync = useCallback(async (automatic = false) => {
+  const sync = useCallback(async () => {
     if (!db) { setState('offline'); setMessage('Firebase is not configured.'); return; }
     if (!navigator.onLine) { setState('offline'); setMessage('Internet is unavailable. Continue working while the local Firestore cache is available.'); return; }
     if (busyRef.current) return;
