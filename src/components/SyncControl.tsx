@@ -138,24 +138,25 @@ export default function SyncControl({ user }: Props) {
   }, [scope]);
 
   useEffect(() => {
-    const reconnect = () => { void sync(true); };
+    const reconnect = () => { void sync(); };
     const foreground = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
         const checkpoint = Number(localStorage.getItem(keyFor(scope)) || 0);
-        if (!checkpoint || Date.now() - checkpoint > 60_000) void sync(true);
+        if (!checkpoint || Date.now() - checkpoint > 60_000) void sync();
       }
     };
     window.addEventListener('online', reconnect);
     document.addEventListener('visibilitychange', foreground);
     return () => { window.removeEventListener('online', reconnect); document.removeEventListener('visibilitychange', foreground); };
   }, [scope, sync]);
+
   // Every authenticated session runs initial or incremental sync according to its saved checkpoint.
-  useEffect(() => { if (navigator.onLine) void sync(true); }, [scope.uid, sync]);
+  useEffect(() => { if (navigator.onLine) void sync(); }, [scope.uid, sync]);
 
   const color = state === 'offline' || state === 'failed' ? 'red' : state === 'pending' ? 'blue' : state === 'received' ? 'green' : 'gold';
   const Icon = state === 'offline' || state === 'failed' ? CloudOff : state === 'pending' ? UploadCloud : state === 'received' ? CloudDownload : state === 'syncing' ? LoaderCircle : state === 'synced' ? Check : RefreshCw;
   return <div className="sync-control">
-    <button className={`sync-button sync-${color} ${busy ? 'sync-rotating' : ''}`} onClick={() => void sync(false)} disabled={busy} title={`${message}${pendingCount ? ` · زیرِ التوا: ${pendingCount}` : ''}${lastSync ? ` · آخری سنک: ${new Date(lastSync).toLocaleString('ur-PK')}` : ''}`} aria-label="Firebase کے ساتھ ڈیٹا سنک کریں">
+    <button className={`sync-button sync-${color} ${busy ? 'sync-rotating' : ''}`} onClick={() => void sync()} disabled={busy} title={`${message}${pendingCount ? ` · زیرِ التوا: ${pendingCount}` : ''}${lastSync ? ` · آخری سنک: ${new Date(lastSync).toLocaleString('ur-PK')}` : ''}`} aria-label="Firebase کے ساتھ ڈیٹا سنک کریں">
       <Icon size={18}/>
     </button>
     <span className={`sync-label sync-label-${color}`}>{state === 'syncing' ? 'سنک جاری' : state === 'offline' ? 'آف لائن' : state === 'failed' ? 'سنک ناکام' : state === 'pending' ? `اپ لوڈ باقی${pendingCount ? ` (${pendingCount})` : ''}` : state === 'received' ? 'نیا ڈیٹا موصول' : 'مکمل سنک'}</span>
