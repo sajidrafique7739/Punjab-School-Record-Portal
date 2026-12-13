@@ -21,6 +21,9 @@ export default function SuperAdmin() {
     if (!db) { setError('Firebase is not configured. Add Web App settings to .env.'); return; }
     setBusy(true); setError('');
     try {
+      if (!functions) throw new Error('Firebase Functions are not configured.');
+      // Idempotent: creates the safe defaults only if the settings document is missing.
+      await httpsCallable(functions, 'initializeRegistrationSettings')({});
       const [a, s, r] = await Promise.all([
         getDocs(query(collection(db, 'schoolApplications'), orderBy('createdAt', 'desc'), limit(50))),
         getDocs(query(collection(db, 'schools'), orderBy('createdAt', 'desc'), limit(100))),
