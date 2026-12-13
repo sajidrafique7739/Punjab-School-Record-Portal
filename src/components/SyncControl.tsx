@@ -25,14 +25,14 @@ export default function SyncControl({ user }: Props) {
   const [state, setState] = useState<State>(navigator.onLine ? 'synced' : 'offline');
   const [busy, setBusy] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
-  const [message, setMessage] = useState('ڈیٹا کی سنک حیثیت چیک کی جا رہی ہے۔');
+  const [message, setMessage] = useState('Checking data sync status.');
   const [lastSync, setLastSync] = useState<number>(() => Number(localStorage.getItem(keyFor({ uid: user.uid, role: user.role, schoolId: user.schoolId, teacherId: user.teacherId })) || 0));
   const busyRef = useRef(false);
   const scope = useMemo(() => ({ uid: user.uid, role: user.role, schoolId: user.schoolId, teacherId: user.teacherId }), [user.uid, user.role, user.schoolId, user.teacherId]);
 
   useEffect(() => {
-    const online = () => { if (pendingCount > 0) { setState('pending'); setMessage('انٹرنیٹ بحال؛ زیرِ التوا تبدیلیاں Firebase پر بھیجی جا رہی ہیں۔'); } };
-    const offline = () => { setState('offline'); setMessage(`آف لائن ہیں۔ ${pendingCount} مقامی تبدیلیاں کنکشن بحال ہونے پر بھیجی جائیں گی۔`); };
+    const online = () => { if (pendingCount > 0) { setState('pending'); setMessage('Internet restored; pending changes are being sent to Firebase.'); } };
+    const offline = () => { setState('offline'); setMessage(`You are offline. ${pendingCount} local changes will be sent when the connection is restored.`); };
     window.addEventListener('online', online); window.addEventListener('offline', offline);
     return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline); };
   }, [pendingCount]);
@@ -69,7 +69,7 @@ export default function SyncControl({ user }: Props) {
       setPendingCount(totalPending);
       if (totalPending > 0 && !busyRef.current) {
         setState(navigator.onLine ? 'pending' : 'offline');
-        setMessage('مقامی تبدیلیاں ابھی Firebase پر مکمل طور پر اپ لوڈ نہیں ہوئیں۔');
+        setMessage('Local changes have not yet been fully uploaded to Firebase.');
       } else if (!snap.metadata.fromCache && !busyRef.current && navigator.onLine) {
         setState(old => old === 'pending' ? 'synced' : old);
       }
@@ -77,11 +77,11 @@ export default function SyncControl({ user }: Props) {
     return () => { active = false; unsub.forEach(fn => fn()); };
   }, [scope]);
 
-  const sync = useCallback(async () => {
-    if (!db) { setState('offline'); setMessage('Firebase کنفیگر نہیں ہے۔'); return; }
-    if (!navigator.onLine) { setState('offline'); setMessage('انٹرنیٹ دستیاب نہیں؛ Firestore کی مقامی کیش دستیاب رہنے پر کام جاری رکھیں۔'); return; }
+  const sync = useCallback(async (automatic = false) => {
+    if (!db) { setState('offline'); setMessage('Firebase is not configured.'); return; }
+    if (!navigator.onLine) { setState('offline'); setMessage('Internet is unavailable. Continue working while the local Firestore cache is available.'); return; }
     if (busyRef.current) return;
-    busyRef.current = true; setBusy(true); setState('syncing'); setMessage('مجاز ڈیٹا Firebase سے سنک کیا جا رہا ہے…');
+    busyRef.current = true; setBusy(true); setState('syncing'); setMessage('Authorized data is syncing with Firebase…');
     try {
       const since = Number(localStorage.getItem(keyFor(scope)) || 0);
       const initial = since === 0;
@@ -100,7 +100,7 @@ export default function SyncControl({ user }: Props) {
         // Transfers can belong to either side of a school-to-school transaction.
         for (const name of ['transferRequests', 'transferHistory']) {
           for (const side of ['fromSchoolId', 'toSchoolId']) {
-            const tq: Query = query(collection(db, name), where(side, '==', scope.schoolId));
+            let tq: Query = query(collection(db, name), where(side, '==', scope.schoolId));
             const transferSnap = await getDocsFromServer(tq); received += transferSnap.size; checked++;
           }
         }
@@ -128,38 +128,37 @@ export default function SyncControl({ user }: Props) {
       const now = Date.now(); localStorage.setItem(keyFor(scope), String(now)); setLastSync(now);
       // Do not force the pending counter to zero: snapshot metadata is the source of truth.
       setState(pendingCount > 0 ? 'pending' : received > 0 ? 'received' : 'synced');
-      setMessage(`${initial ? 'ابتدائی سنک مکمل' : 'Incremental سنک مکمل'}؛ ${checked} ڈیٹا گروپس چیک ہوئے اور ${received} ریکارڈ وصول/تصدیق ہوئے۔`);
+      setMessage(`${initial ? 'Initial sync complete' : 'Incremental sync complete'}; checked ${checked} data groups and received/verified ${received} records.`);
       window.setTimeout(() => setState(current => current === 'received' ? 'synced' : current), 5000);
     } catch (error) {
       const code = (error as { code?: string }).code;
       setState(navigator.onLine ? 'failed' : 'offline');
-      setMessage(code === 'permission-denied' ? 'Firebase نے کسی ڈیٹا گروپ کی اجازت نہیں دی۔ رول اور Security Rules چیک کریں۔' : code === 'unavailable' || !navigator.onLine ? 'Firebase یا انٹرنیٹ دستیاب نہیں؛ مقامی تبدیلیاں برقرار ہیں۔ کنکشن بحال ہونے پر دوبارہ کوشش ہوگی۔' : 'سنک مکمل نہیں ہو سکی؛ مقامی کیش برقرار ہے۔ دوبارہ کوشش کریں۔');
+      setMessage(code === 'permission-denied' ? 'Firebase denied access to a data group. Check the user role and Security Rules.' : code === 'unavailable' || !navigator.onLine ? 'Firebase or internet is unavailable. Local changes are preserved and will be retried when the connection is restored.' : 'Sync could not be completed. Local cache is preserved. Please try again.');
     } finally { busyRef.current = false; setBusy(false); }
   }, [scope]);
 
   useEffect(() => {
-    const reconnect = () => { void sync(); };
+    const reconnect = () => { void sync(true); };
     const foreground = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
         const checkpoint = Number(localStorage.getItem(keyFor(scope)) || 0);
-        if (!checkpoint || Date.now() - checkpoint > 60_000) void sync();
+        if (!checkpoint || Date.now() - checkpoint > 60_000) void sync(true);
       }
     };
     window.addEventListener('online', reconnect);
     document.addEventListener('visibilitychange', foreground);
     return () => { window.removeEventListener('online', reconnect); document.removeEventListener('visibilitychange', foreground); };
   }, [scope, sync]);
-
   // Every authenticated session runs initial or incremental sync according to its saved checkpoint.
-  useEffect(() => { if (navigator.onLine) void sync(); }, [scope.uid, sync]);
+  useEffect(() => { if (navigator.onLine) void sync(true); }, [scope.uid, sync]);
 
   const color = state === 'offline' || state === 'failed' ? 'red' : state === 'pending' ? 'blue' : state === 'received' ? 'green' : 'gold';
   const Icon = state === 'offline' || state === 'failed' ? CloudOff : state === 'pending' ? UploadCloud : state === 'received' ? CloudDownload : state === 'syncing' ? LoaderCircle : state === 'synced' ? Check : RefreshCw;
   return <div className="sync-control">
-    <button className={`sync-button sync-${color} ${busy ? 'sync-rotating' : ''}`} onClick={() => void sync()} disabled={busy} title={`${message}${pendingCount ? ` · زیرِ التوا: ${pendingCount}` : ''}${lastSync ? ` · آخری سنک: ${new Date(lastSync).toLocaleString('ur-PK')}` : ''}`} aria-label="Firebase کے ساتھ ڈیٹا سنک کریں">
+    <button className={`sync-button sync-${color} ${busy ? 'sync-rotating' : ''}`} onClick={() => void sync(false)} disabled={busy} title={`${message}${pendingCount ? ` · Pending: ${pendingCount}` : ''}${lastSync ? ` · Last sync: ${new Date(lastSync).toLocaleString('ur-PK')}` : ''}`} aria-label="Sync data with Firebase">
       <Icon size={18}/>
     </button>
-    <span className={`sync-label sync-label-${color}`}>{state === 'syncing' ? 'سنک جاری' : state === 'offline' ? 'آف لائن' : state === 'failed' ? 'سنک ناکام' : state === 'pending' ? `اپ لوڈ باقی${pendingCount ? ` (${pendingCount})` : ''}` : state === 'received' ? 'نیا ڈیٹا موصول' : 'مکمل سنک'}</span>
-    <span className="sync-tooltip">{message}{pendingCount ? ` · زیرِ التوا تبدیلیاں: ${pendingCount}` : ''}</span>
+    <span className={`sync-label sync-label-${color}`}>{state === 'syncing' ? 'Syncing' : state === 'offline' ? 'Offline' : state === 'failed' ? 'Sync failed' : state === 'pending' ? `Upload pending${pendingCount ? ` (${pendingCount})` : ''}` : state === 'received' ? 'New data received' : 'Fully synced'}</span>
+    <span className="sync-tooltip">{message}{pendingCount ? ` · Pending changes: ${pendingCount}` : ''}</span>
   </div>;
 }

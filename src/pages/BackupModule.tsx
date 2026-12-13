@@ -18,7 +18,7 @@ export default function BackupModule({ user }: { user: PortalUser }) {
     if (!db || (user.role === 'teacher' && !user.teacherId)) return;
     setBusy(true); setError(''); setStatus('');
     try {
-      const output: { manifest: Record<string, unknown>; collections: Record<string, unknown> } = { manifest: { product: 'Punjab School Record Management Portal', formatVersion: 1, createdAt: new Date().toISOString(), createdBy: user.uid, role: user.role, schoolId: user.schoolId ?? null, notice: 'یہ ڈیٹا بیک اپ ہے؛ بحالی create-only ہے اور موجودہ ریکارڈ overwrite نہیں ہوں گے۔' }, collections: {} };
+      const output: { manifest: Record<string, unknown>; collections: Record<string, unknown> } = { manifest: { product: 'Punjab School Record Management Portal', formatVersion: 1, createdAt: new Date().toISOString(), createdBy: user.uid, role: user.role, schoolId: user.schoolId ?? null, notice: 'This is a data backup. Restore is create-only; existing records will not be overwritten.' }, collections: {} };
       const data = output.collections;
       if (user.role === 'teacher') {
         const snap = await getDocs(query(collection(db, 'teachers'), where(documentId(), '==', user.teacherId), limit(1)));
@@ -33,43 +33,43 @@ export default function BackupModule({ user }: { user: PortalUser }) {
       }
       const blob = new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = `punjab-school-backup-${user.schoolId ?? 'central'}-${new Date().toISOString().slice(0,10)}.json`; a.click(); URL.revokeObjectURL(url);
-      setStatus(`بیک اپ فائل تیار ہے۔ ${Object.entries(data).map(([k,v]) => `${k}: ${(v as unknown[]).length}`).join('، ')}`);
-    } catch (e) { setError(e instanceof Error ? e.message : 'بیک اپ تیار نہیں ہو سکا۔'); } finally { setBusy(false); }
+      setStatus(`Backup file is ready. ${Object.entries(data).map(([k,v]) => `${k}: ${(v as unknown[]).length}`).join('; ')}`);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not create backup.'); } finally { setBusy(false); }
   };
   const inspectBackup = async (file?: File) => {
     setPreview(null); setRestoreData(null); setError(''); setRestoreProgress(''); if (!file) return;
-    if (file.size > 25 * 1024 * 1024) { setError('فائل 25MB سے بڑی ہے؛ پہلے اسے چھوٹے حصوں میں تقسیم کریں۔'); return; }
+    if (file.size > 25 * 1024 * 1024) { setError('File exceeds 25 MB. Split it into smaller files first.'); return; }
     try {
       const parsed = JSON.parse(await file.text()) as BackupData; const manifest = parsed.manifest; const collections = parsed.collections;
-      if (!manifest || manifest.product !== 'Punjab School Record Management Portal' || manifest.formatVersion !== 1 || !collections || typeof collections !== 'object' || Array.isArray(collections)) throw new Error('یہ پورٹل کا درست v1 JSON بیک اپ نہیں ہے۔');
-      if (user.role === 'teacher') throw new Error('Teacher کو Restore کی اجازت نہیں؛ صرف اپنا ذاتی ایکسپورٹ دستیاب ہے۔');
-      if (user.role === 'school_admin' && manifest.schoolId !== user.schoolId) throw new Error('اس بیک اپ کا School ID آپ کے موجودہ اسکول سے مطابقت نہیں رکھتا۔');
-      if (user.role === 'school_admin' && manifest.role === 'super_admin') throw new Error('مرکزی بیک اپ کو School Admin استعمال نہیں کر سکتا۔');
+      if (!manifest || manifest.product !== 'Punjab School Record Management Portal' || manifest.formatVersion !== 1 || !collections || typeof collections !== 'object' || Array.isArray(collections)) throw new Error('This is not a valid portal v1 JSON backup.');
+      if (user.role === 'teacher') throw new Error('Teachers are not allowed to restore data; only personal export is available.');
+      if (user.role === 'school_admin' && manifest.schoolId !== user.schoolId) throw new Error('The School ID in this backup does not match your current school.');
+      if (user.role === 'school_admin' && manifest.role === 'super_admin') throw new Error('School Admin cannot use a global backup.');
       const warnings: string[] = []; const counts: Record<string, number> = {}; const safeData: Record<string, BackupRow[]> = {};
       for (const [name, value] of Object.entries(collections)) {
-        if (!schoolCollections.includes(name)) throw new Error(`غیر مجاز یا نامعلوم collection: ${name}`);
-        if (!Array.isArray(value)) throw new Error(`${name} کی ساخت درست نہیں۔`);
+        if (!schoolCollections.includes(name)) throw new Error(`Unauthorized or unknown collection: ${name}`);
+        if (!Array.isArray(value)) throw new Error(`Invalid structure for ${name}.`);
         counts[name] = value.length;
-        if (!restorableCollections.includes(name)) { warnings.push(`${name}: اس Collection میں transfer کی حساس کارروائی ہے، اسے خودکار بحالی میں شامل نہیں کیا گیا۔`); continue; }
+        if (!restorableCollections.includes(name)) { warnings.push(`${name}: This collection contains sensitive transfer operations and is excluded from automatic restore.`); continue; }
         safeData[name] = [];
         for (const [i, row] of value.entries()) {
-          if (!row || typeof row !== 'object' || Array.isArray(row) || typeof (row as Record<string, unknown>).id !== 'string') throw new Error(`${name} میں ریکارڈ نمبر ${i + 1} کی ID درست نہیں۔`);
+          if (!row || typeof row !== 'object' || Array.isArray(row) || typeof (row as Record<string, unknown>).id !== 'string') throw new Error(`${name}: Invalid ID in record ${i + 1}.`);
           const record = row as BackupRow;
-          if (user.role === 'school_admin' && record.schoolId !== user.schoolId) throw new Error(`${name} کے ریکارڈ نمبر ${i + 1} میں دوسرے اسکول کی شناخت ہے۔`);
-          if (typeof record.schoolId !== 'string' || !record.schoolId) throw new Error(`${name} کے ریکارڈ نمبر ${i + 1} میں School ID موجود نہیں۔`);
+          if (user.role === 'school_admin' && record.schoolId !== user.schoolId) throw new Error(`${name}: Record ${i + 1} belongs to another school.`);
+          if (typeof record.schoolId !== 'string' || !record.schoolId) throw new Error(`${name}: Record ${i + 1} has no School ID.`);
           safeData[name].push(record);
         }
       }
-      if (Object.values(counts).some(n => n >= 5000)) warnings.push('کم از کم ایک Collection میں 5,000 ریکارڈ کی حد پوری ہے؛ ممکن ہے اصل بیک اپ نامکمل ہو۔');
-      warnings.push('بحالی صرف نئے document IDs بنائے گی؛ پہلے سے موجود IDs چھوڑ دی جائیں گی، overwrite نہیں ہوں گی۔');
-      warnings.push('Transfer Requests اور Transfer History کو جان بوجھ کر Restore نہیں کیا جاتا۔');
+      if (Object.values(counts).some(n => n >= 5000)) warnings.push('At least one collection reached the 5,000-record limit; the original backup may be incomplete.');
+      warnings.push('Restore creates only new document IDs. Existing IDs are skipped and never overwritten.');
+      warnings.push('Transfer Requests and Transfer History are intentionally excluded from restore.');
       setRestoreData(safeData); setPreview({ fileName: file.name, counts, warnings });
-    } catch (e) { setError(e instanceof Error ? e.message : 'JSON بیک اپ پڑھا نہیں جا سکا۔'); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not read the JSON backup.'); }
   };
   const restore = async () => {
     if (!functions || !restoreData || !preview || user.role === 'teacher') return;
-    if (!confirm('اہم تنبیہ: بحالی منتخب ریکارڈز کو Firebase میں صرف نئے IDs کے طور پر شامل کرے گی۔ موجودہ ریکارڈ overwrite نہیں ہوں گے۔ کیا آپ نے بیک اپ اور اسکول کی شناخت چیک کر لی ہے؟')) return;
-    setBusy(true); setError(''); setRestoreProgress('محفوظ بحالی شروع ہو رہی ہے…'); let created = 0; let skipped = 0;
+    if (!confirm('Important: Restore will add selected records to Firebase using new IDs only. Existing records will not be overwritten. Have you checked the backup and school identity?')) return;
+    setBusy(true); setError(''); setRestoreProgress('Starting secure restore…'); let created = 0; let skipped = 0;
     try {
       const call = httpsCallable(functions, 'restoreSchoolBackupChunk', { timeout: 120000 });
       for (const [name, rows] of Object.entries(restoreData)) {
@@ -77,16 +77,16 @@ export default function BackupModule({ user }: { user: PortalUser }) {
           const result = await call({ collectionName: name, records: rows.slice(i, i + 100) });
           const data = result.data as { created: number; skipped: number; processed: number };
           created += data.created; skipped += data.skipped;
-          setRestoreProgress(`${name}: ${Math.min(i + 100, rows.length)} / ${rows.length} · نئے ${created} · پہلے سے موجود ${skipped}`);
+          setRestoreProgress(`${name}: ${Math.min(i + 100, rows.length)} / ${rows.length} · New: ${created} · Existing/skipped: ${skipped}`);
         }
       }
-      setStatus(`بحالی مکمل۔ نئے ریکارڈ: ${created}، پہلے سے موجود اور چھوڑے گئے: ${skipped}۔`); setRestoreProgress('بحالی مکمل ہو گئی۔');
-    } catch (e) { setError(e instanceof Error ? e.message : 'بحالی مکمل نہیں ہو سکی۔ دوبارہ چلانے پر پہلے سے بحال شدہ IDs خود بخود چھوڑ دی جائیں گی۔'); }
+      setStatus(`Restore complete. New records: ${created}; existing/skipped: ${skipped}.`); setRestoreProgress('Restore completed.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Restore could not be completed. If run again, previously restored IDs will be skipped automatically.'); }
     finally { setBusy(false); }
   };
   return <div className="students-module">
-    <section className="panel"><div className="module-page-icon"><Archive/></div><h3>محفوظ بیک اپ / ڈیٹا ایکسپورٹ</h3><p className="muted">آپ کی اجازت کے مطابق ڈیٹا JSON فائل میں محفوظ کیا جائے گا۔</p><div className="security-note"><ShieldCheck size={20}/><span>School Admin صرف اپنے اسکول کا ڈیٹا، Teacher اپنا ذاتی سروس ریکارڈ، اور Super Admin مجاز مرکزی ڈیٹا حاصل کر سکتا ہے۔</span></div><button className="primary" disabled={busy || !db} onClick={() => void createBackup()}><Download size={16}/>{busy ? 'کام جاری ہے…' : 'ابھی بیک اپ بنائیں'}</button>{status && <p className="notice success-notice">{status}</p>}{error && <p className="notice error-notice">{error}</p>}</section>
-    <section className="panel"><h3><Eye size={18}/> بیک اپ Restore Preview</h3><p>JSON بیک اپ منتخب کریں۔ فارمیٹ، اسکول کی شناخت، Collection کی اجازت اور ہر ریکارڈ کی جانچ ہوگی۔</p><label className="primary file-pick"><FileUp size={16}/> JSON بیک اپ منتخب کریں<input type="file" accept="application/json,.json" onChange={e => void inspectBackup(e.target.files?.[0])}/></label>{preview && <div className="restore-preview"><h4>Preview: {preview.fileName}</h4><div className="table-wrap"><table className="data-table"><thead><tr><th>Collection</th><th>ریکارڈز</th></tr></thead><tbody>{Object.entries(preview.counts).map(([name,count]) => <tr key={name}><td>{name}</td><td>{count}</td></tr>)}</tbody></table></div>{preview.warnings.map((w,i) => <p className="notice" key={i}>{w}</p>)}<button className="primary" disabled={busy || !functions || Object.values(restoreData ?? {}).every(rows => rows.length === 0)} onClick={() => void restore()}><RotateCcw size={16}/>{busy ? 'بحالی جاری ہے…' : 'تصدیق کے بعد محفوظ Restore کریں'}</button>{restoreProgress && <p className="notice">{restoreProgress}</p>}</div>}</section>
-    <section className="panel"><h3><AlertTriangle size={18}/> بحالی کے حفاظتی اصول</h3><p>Restore صرف Cloud Function کے ذریعے چلتا ہے۔ School Admin کی اجازت ہر ریکارڈ کے schoolId سے دوبارہ چیک ہوتی ہے۔ پہلے سے موجود document ID کو چھوڑ دیا جاتا ہے، اور ہر 100 ریکارڈ کے حصے کا Audit Log بنایا جاتا ہے۔ تبادلوں کی درخواستیں اور تاریخ خودکار Restore سے خارج ہیں۔</p></section>
+    <section className="panel"><div className="module-page-icon"><Archive/></div><h3>Secure Backup / Data Export</h3><p className="muted">Data will be saved to a JSON file based on your permissions.</p><div className="security-note"><ShieldCheck size={20}/><span>School Admin can export only their school data, Teachers can export their personal service record, and Super Admin can export authorized global data.</span></div><button className="primary" disabled={busy || !db} onClick={() => void createBackup()}><Download size={16}/>{busy ? 'Working…' : 'Create Backup Now'}</button>{status && <p className="notice success-notice">{status}</p>}{error && <p className="notice error-notice">{error}</p>}</section>
+    <section className="panel"><h3><Eye size={18}/> Backup Restore Preview</h3><p>Select a JSON backup. The format, school identity, collection permissions, and each record will be validated.</p><label className="primary file-pick"><FileUp size={16}/> Choose JSON Backup<input type="file" accept="application/json,.json" onChange={e => void inspectBackup(e.target.files?.[0])}/></label>{preview && <div className="restore-preview"><h4>Preview: {preview.fileName}</h4><div className="table-wrap"><table className="data-table"><thead><tr><th>Collection</th><th>Records</th></tr></thead><tbody>{Object.entries(preview.counts).map(([name,count]) => <tr key={name}><td>{name}</td><td>{count}</td></tr>)}</tbody></table></div>{preview.warnings.map((w,i) => <p className="notice" key={i}>{w}</p>)}<button className="primary" disabled={busy || !functions || Object.values(restoreData ?? {}).every(rows => rows.length === 0)} onClick={() => void restore()}><RotateCcw size={16}/>{busy ? 'Restoring…' : 'Confirm and Run Secure Restore'}</button>{restoreProgress && <p className="notice">{restoreProgress}</p>}</div>}</section>
+    <section className="panel"><h3><AlertTriangle size={18}/> Restore Safety Rules</h3><p>Restore runs only through a Cloud Function. School Admin permissions are rechecked against each record's schoolId. Existing document IDs are skipped, and an audit log is created for every batch of 100 records. Transfer applications and dates are excluded from automatic restore.</p></section>
   </div>;
 }
