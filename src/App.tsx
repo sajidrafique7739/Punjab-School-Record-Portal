@@ -104,7 +104,7 @@ function App() {
         const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
         if (!profileSnap.exists()) {
           setPortalUser(null);
-          setProfileError('آپ کا Firebase لاگ اِن موجود ہے، لیکن users collection میں اسی Auth UID کے نام سے صارف پروفائل نہیں ملا۔ منتظم کو محفوظ طریقے سے پروفائل لنک کرنا ہوگا۔');
+          setProfileError('You are signed in to Firebase, but no user profile was found for this Auth UID. Please contact the administrator.');
         } else {
           const profile = parseProfile(firebaseUser.uid, firebaseUser.email ?? '', profileSnap.data() as Record<string, unknown>);
           if (!profile) {
@@ -115,9 +115,12 @@ function App() {
             setSection('overview');
           }
         }
-      } catch {
+      } catch (error) {
         setPortalUser(null);
-        setProfileError('صارف کی اجازتوں کی تصدیق نہیں ہو سکی۔ Firestore connection اور Security Rules چیک کرنا ضروری ہے۔');
+        const firestoreError = error as { code?: string; message?: string };
+        const errorCode = firestoreError.code ?? 'unknown';
+        const errorMessage = firestoreError.message ?? 'No additional details provided';
+        setProfileError(`Firestore profile read failed (${errorCode}): ${errorMessage}`);
       } finally { setAuthLoading(false); }
     });
     return unsubscribe;
@@ -126,46 +129,46 @@ function App() {
   const visibleNavigation = useMemo(() => portalUser ? allowedNavigation(portalUser.role) : [], [portalUser]);
   const signIn = async () => {
     setNotice('');
-    if (!firebaseConfigured || !auth) { setNotice('Firebase ابھی منسلک نہیں۔ .env فائل میں Firebase Web App کی معلومات شامل کرنا باقی ہے۔'); return; }
-    if (!email.trim() || !password) { setNotice('براہِ کرم ای میل اور پاس ورڈ درج کریں۔'); return; }
+    if (!firebaseConfigured || !auth) { setNotice('Firebase is not connected yet. Add your Firebase Web App settings to the .env file.'); return; }
+    if (!email.trim() || !password) { setNotice('Please enter your email address and password.'); return; }
     setLoginBusy(true);
     try { await signInWithEmailAndPassword(auth, email.trim(), password); setPassword(''); }
     catch (error) {
       const code = (error as { code?: string }).code;
       const messages: Record<string, string> = {
-        'auth/invalid-credential': 'ای میل یا پاس ورڈ درست نہیں۔',
-        'auth/user-not-found': 'اس ای میل کا اکاؤنٹ موجود نہیں۔',
-        'auth/wrong-password': 'پاس ورڈ درست نہیں۔',
-        'auth/too-many-requests': 'بار بار کوشش کی گئی ہے؛ کچھ دیر بعد دوبارہ کوشش کریں۔',
-        'auth/network-request-failed': 'انٹرنیٹ کنکشن دستیاب نہیں؛ آن لائن ہو کر دوبارہ کوشش کریں۔',
-        'auth/invalid-email': 'ای میل ایڈریس درست درج کریں۔',
+        'auth/invalid-credential': 'Incorrect email address or password.',
+        'auth/user-not-found': 'No account exists with this email address.',
+        'auth/wrong-password': 'Incorrect password.',
+        'auth/too-many-requests': 'Too many attempts. Please try again later.',
+        'auth/network-request-failed': 'Network error. Check your internet connection and try again.',
+        'auth/invalid-email': 'Please enter a valid email address.',
       };
-      setNotice(messages[code ?? ''] ?? 'لاگ اِن ناکام ہوا۔ Firebase Authentication کی ترتیب اور اکاؤنٹ کی حالت چیک کریں۔');
+      setNotice(messages[code ?? ''] ?? 'Login failed. Check Firebase Authentication settings and your account status.');
     }
     finally { setLoginBusy(false); }
   };
   const resetPassword = async () => {
     setNotice('');
-    if (!firebaseConfigured || !auth) { setNotice('پاس ورڈ ری سیٹ کے لیے پہلے Firebase کنفیگر کرنا ضروری ہے۔'); return; }
-    if (!email.trim()) { setNotice('پاس ورڈ ری سیٹ کرنے کے لیے پہلے اپنا ای میل ایڈریس درج کریں۔'); return; }
+    if (!firebaseConfigured || !auth) { setNotice('Firebase must be configured before you can reset your password.'); return; }
+    if (!email.trim()) { setNotice('Enter your email address first to reset your password.'); return; }
     setResetBusy(true);
     try {
       await sendPasswordResetEmail(auth, email.trim());
-      setNotice('اگر اس ای میل کے ساتھ اکاؤنٹ موجود ہے تو پاس ورڈ ری سیٹ کا لنک بھیج دیا گیا ہے۔ اپنا Inbox اور Spam فولڈر چیک کریں۔');
+      setNotice('If an account exists for this email, a password reset link has been sent. Check your inbox and spam folder.');
     } catch (error) {
       const code = (error as { code?: string }).code;
-      if (code === 'auth/invalid-email') setNotice('ای میل ایڈریس درست درج کریں۔');
-      else if (code === 'auth/network-request-failed') setNotice('انٹرنیٹ کنکشن دستیاب نہیں؛ آن لائن ہو کر دوبارہ کوشش کریں۔');
-      else setNotice('پاس ورڈ ری سیٹ کی درخواست مکمل نہیں ہو سکی۔ Firebase Authentication کی Email action settings چیک کریں۔');
+      if (code === 'auth/invalid-email') setNotice('Please enter a valid email address.');
+      else if (code === 'auth/network-request-failed') setNotice('Network error. Check your internet connection and try again.');
+      else setNotice('Password reset could not be completed. Check Firebase Authentication email action settings.');
     } finally { setResetBusy(false); }
   };
   const logout = async () => { if (auth) await signOut(auth); setPortalUser(null); setPassword(''); setSection('overview'); };
 
-  if (authLoading) return <main className="login-shell"><section className="login-card"><div className="brand-mark"><School size={34}/></div><h1>پورٹل کی تصدیق جاری ہے</h1><p className="muted">Firebase لاگ اِن اور صارف کی اجازتیں چیک کی جا رہی ہیں۔</p></section></main>;
+  if (authLoading) return <main className="login-shell"><section className="login-card"><div className="brand-mark"><School size={34}/></div><h1>Verifying Portal Access</h1><p className="muted">Checking your Firebase sign-in and user permissions.</p></section></main>;
 
   if (!portalUser && registrationOpen) return <SchoolRegistration onBack={() => setRegistrationOpen(false)} />;
 
-  if (!portalUser) return <main className="login-shell"><section className="login-card"><div className="brand-mark"><School size={34}/></div><p className="eyebrow">PUNJAB SCHOOL RECORD MANAGEMENT</p><h1>اسکول ریکارڈ مینجمنٹ پورٹل</h1><p className="muted">تمام اسکولوں کا ریکارڈ، ایک محفوظ اور مربوط نظام میں</p><div className="login-form"><label>ای میل ایڈریس<input dir="ltr" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="admin@example.com" autoComplete="username"/></label><label>پاس ورڈ<input dir="ltr" type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="اپنا پاس ورڈ درج کریں" autoComplete="current-password"/></label><button className="primary full" onClick={signIn} disabled={loginBusy}><LogIn size={18}/> {loginBusy ? 'تصدیق ہو رہی ہے…' : 'لاگ اِن کریں'}</button><button type="button" className="secondary full" onClick={resetPassword} disabled={resetBusy || loginBusy}>{resetBusy ? 'درخواست بھیجی جا رہی ہے…' : 'پاس ورڈ بھول گئے؟ ری سیٹ لنک بھیجیں'}</button>{registrationVisible && <button type="button" className="secondary full" onClick={() => setRegistrationOpen(true)}>نئے اسکول کی رجسٹریشن</button>}{notice && <p className="notice">{notice}</p>}{profileError && <div className="security-note profile-warning"><AlertTriangle size={20}/><span>{profileError}</span></div>}{profileError && auth?.currentUser && <button className="secondary full" onClick={logout}>لاگ آؤٹ کریں</button>}</div><div className="login-foot"><span className={firebaseConfigured ? 'dot good' : 'dot warn'} />{firebaseConfigured ? 'Firebase configuration موجود ہے' : 'Firebase کنکشن کی ترتیب باقی ہے'}</div></section><p className="copyright">© Punjab School Record Portal</p></main>;
+  if (!portalUser) return <main className="login-shell"><section className="login-card"><div className="brand-mark"><School size={34}/></div><p className="eyebrow">PUNJAB SCHOOL RECORD MANAGEMENT</p><h1>School Record Management Portal</h1><p className="muted">All school records in one secure and integrated system</p><div className="login-form"><label>Email Address<input dir="ltr" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="admin@example.com" autoComplete="username"/></label><label>Password<input dir="ltr" type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="اپنا Password درج کریں" autoComplete="current-password"/></label><button className="primary full" onClick={signIn} disabled={loginBusy}><LogIn size={18}/> {loginBusy ? 'Signing in…' : 'Login'}</button><button type="button" className="secondary full" onClick={resetPassword} disabled={resetBusy || loginBusy}>{resetBusy ? 'Sending request…' : 'Password بھول گئے؟ ری سیٹ لنک بھیجیں'}</button>{registrationVisible && <button type="button" className="secondary full" onClick={() => setRegistrationOpen(true)}>School Sign Up</button>}{notice && <p className="notice">{notice}</p>}{profileError && <div className="security-note profile-warning"><AlertTriangle size={20}/><span>{profileError}</span></div>}{profileError && auth?.currentUser && <button className="secondary full" onClick={logout}>Log Out</button>}</div><div className="login-foot"><span className={firebaseConfigured ? 'dot good' : 'dot warn'} />{firebaseConfigured ? 'Firebase is configured' : 'Firebase configuration is missing'}</div></section><p className="copyright">© Punjab School Record Portal</p></main>;
 
   const groups = [...new Set(visibleNavigation.map(n=>n.group))];
   const displayName = portalUser.role === 'super_admin' ? 'مرکزی منتظم' : portalUser.role === 'school_admin' ? 'اسکول منتظم' : 'استاد';
