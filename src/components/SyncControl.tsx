@@ -44,8 +44,8 @@ export default function SyncControl({ user }: Props) {
     if (scope.role === 'school_admin' && scope.schoolId) {
       for (const item of schoolCollections) targets.push(query(collection(db, item.name), where('schoolId', '==', scope.schoolId)));
       for (const name of ['transferRequests', 'transferHistory']) {
-        targets.push(query(collection(db, name), where('fromSchoolId', '==', scope.schoolId)));
-        targets.push(query(collection(db, name), where('toSchoolId', '==', scope.schoolId)));
+        targets.push(query(collection(db!, name), where('fromSchoolId', '==', scope.schoolId)));
+        targets.push(query(collection(db!, name), where('toSchoolId', '==', scope.schoolId)));
       }
       targets.push(query(collection(db, 'notifications'), where('recipientUid', '==', scope.uid)));
     } else if (scope.role === 'teacher' && scope.schoolId && scope.teacherId) {
@@ -77,7 +77,7 @@ export default function SyncControl({ user }: Props) {
     return () => { active = false; unsub.forEach(fn => fn()); };
   }, [scope]);
 
-  const sync = useCallback(async (automatic = false) => {
+  const sync = useCallback(async () => {
     if (!db) { setState('offline'); setMessage('Firebase is not configured.'); return; }
     if (!navigator.onLine) { setState('offline'); setMessage('Internet is unavailable. Continue working while the local Firestore cache is available.'); return; }
     if (busyRef.current) return;
@@ -88,7 +88,7 @@ export default function SyncControl({ user }: Props) {
       const cutoff = Timestamp.fromMillis(Math.max(0, since - 3000));
       let received = 0; let checked = 0;
       const fetchCollection = async (name: string, timeField: string, schoolId?: string) => {
-        let q: Query = collection(db, name);
+        let q: Query = collection(db!, name);
         if (schoolId) q = query(q, where('schoolId', '==', schoolId));
         if (!initial && timeField) q = query(q, where(timeField, '>=', cutoff));
         const snap = await getDocsFromServer(q);
@@ -100,7 +100,7 @@ export default function SyncControl({ user }: Props) {
         // Transfers can belong to either side of a school-to-school transaction.
         for (const name of ['transferRequests', 'transferHistory']) {
           for (const side of ['fromSchoolId', 'toSchoolId']) {
-            let tq: Query = query(collection(db, name), where(side, '==', scope.schoolId));
+            let tq: Query = query(collection(db!, name), where(side, '==', scope.schoolId));
             const transferSnap = await getDocsFromServer(tq); received += transferSnap.size; checked++;
           }
         }
