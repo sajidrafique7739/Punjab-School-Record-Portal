@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from 'firebase/firestore';
-import { Bell, CheckCheck, RefreshCw } from 'lucide-react';
+import { Bell, CheckCheck } from 'lucide-react';
 import { db } from '../lib/firebase';
 import type { PortalUser } from '../types';
 
