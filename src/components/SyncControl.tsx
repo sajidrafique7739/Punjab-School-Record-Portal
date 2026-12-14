@@ -77,7 +77,7 @@ export default function SyncControl({ user }: Props) {
     return () => { active = false; unsub.forEach(fn => fn()); };
   }, [scope]);
 
-  const sync = useCallback(async () => {
+  const sync = useCallback(async (automatic = false) => {
     if (!db) { setState('offline'); setMessage('Firebase is not configured.'); return; }
     if (!navigator.onLine) { setState('offline'); setMessage('Internet is unavailable. Continue working while the local Firestore cache is available.'); return; }
     if (busyRef.current) return;
@@ -138,11 +138,11 @@ export default function SyncControl({ user }: Props) {
   }, [scope]);
 
   useEffect(() => {
-    const reconnect = () => { void sync(); };
+    const reconnect = () => { void sync(true); };
     const foreground = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
         const checkpoint = Number(localStorage.getItem(keyFor(scope)) || 0);
-        if (!checkpoint || Date.now() - checkpoint > 60_000) void sync();
+        if (!checkpoint || Date.now() - checkpoint > 60_000) void sync(true);
       }
     };
     window.addEventListener('online', reconnect);
@@ -150,12 +150,12 @@ export default function SyncControl({ user }: Props) {
     return () => { window.removeEventListener('online', reconnect); document.removeEventListener('visibilitychange', foreground); };
   }, [scope, sync]);
   // Every authenticated session runs initial or incremental sync according to its saved checkpoint.
-  useEffect(() => { if (navigator.onLine) void sync(); }, [scope.uid, sync]);
+  useEffect(() => { if (navigator.onLine) void sync(true); }, [scope.uid, sync]);
 
   const color = state === 'offline' || state === 'failed' ? 'red' : state === 'pending' ? 'blue' : state === 'received' ? 'green' : 'gold';
   const Icon = state === 'offline' || state === 'failed' ? CloudOff : state === 'pending' ? UploadCloud : state === 'received' ? CloudDownload : state === 'syncing' ? LoaderCircle : state === 'synced' ? Check : RefreshCw;
   return <div className="sync-control">
-    <button className={`sync-button sync-${color} ${busy ? 'sync-rotating' : ''}`} onClick={() => void sync()} disabled={busy} title={`${message}${pendingCount ? ` · Pending: ${pendingCount}` : ''}${lastSync ? ` · Last sync: ${new Date(lastSync).toLocaleString('ur-PK')}` : ''}`} aria-label="Sync data with Firebase">
+    <button className={`sync-button sync-${color} ${busy ? 'sync-rotating' : ''}`} onClick={() => void sync(false)} disabled={busy} title={`${message}${pendingCount ? ` · Pending: ${pendingCount}` : ''}${lastSync ? ` · Last sync: ${new Date(lastSync).toLocaleString('ur-PK')}` : ''}`} aria-label="Sync data with Firebase">
       <Icon size={18}/>
     </button>
     <span className={`sync-label sync-label-${color}`}>{state === 'syncing' ? 'Syncing' : state === 'offline' ? 'Offline' : state === 'failed' ? 'Sync failed' : state === 'pending' ? `Upload pending${pendingCount ? ` (${pendingCount})` : ''}` : state === 'received' ? 'New data received' : 'Fully synced'}</span>

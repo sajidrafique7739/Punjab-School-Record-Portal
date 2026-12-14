@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, Archive, Bell, ArrowLeftRight, BookOpen, Building2, ChartNoAxesCombined, ChevronDown, ClipboardList, FileSpreadsheet, FileText, GraduationCap, LayoutDashboard, LogIn, Menu, School, Settings, ShieldCheck, Users, Wallet, X, LogOut, AlertTriangle, Wifi, WifiOff } from 'lucide-react';
 import type { SectionKey, PortalUser, Role } from './types';
-import { auth, db, functions as firebaseFunctions, firebaseConfigured } from './lib/firebase';
+import { auth, db, firebaseConfigured } from './lib/firebase';
 import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Network } from '@capacitor/network';
@@ -91,7 +90,8 @@ function App() {
     }).then(handle => { backHandle = handle; });
     return () => { alive = false; void networkHandle?.remove(); void backHandle?.remove(); };
   }, [menuOpen, section]);
-  useEffect(() => { if (!firebaseFunctions) return; let alive = true; httpsCallable(firebaseFunctions, 'getPublicRegistrationSettings')({}).then((result: { data: unknown }) => { if (alive) setRegistrationVisible((result.data as { signupButtonVisible?: boolean }).signupButtonVisible === true); }).catch(() => { if (alive) setRegistrationVisible(false); }); return () => { alive = false; }; }, [portalUser?.uid]);
+  // Spark plan: public registration remains safely hidden until a trusted server endpoint is available.
+  useEffect(() => { setRegistrationVisible(false); }, []);
 
   useEffect(() => {
     if (!auth || !db) { setAuthLoading(false); return; }
