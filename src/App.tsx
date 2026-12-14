@@ -101,7 +101,7 @@ function App() {
       setAuthLoading(true);
       try {
         // Trusted profile is looked up by Firebase Auth UID, never by a client-selected role.
-        const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
+        const profileSnap = await getDoc(doc(db!, 'users', firebaseUser.uid));
         if (!profileSnap.exists()) {
           setPortalUser(null);
           setProfileError('You are signed in to Firebase, but no user profile was found in the users collection for this Auth UID. An administrator must securely link your profile.');
