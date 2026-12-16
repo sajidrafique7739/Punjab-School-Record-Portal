@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { addDoc, collection, doc, getDocs, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
+import { addDoc, collection, doc, getDocs, query, serverTimestamp, updateDoc, where, type DocumentData } from 'firebase/firestore';
 import { BookOpen, ClipboardCheck, ChartNoAxesCombined, Plus, RefreshCw, Search, Edit3, Archive } from 'lucide-react';
 import { db } from '../lib/firebase';
 import type { PortalUser, SectionKey } from '../types';
@@ -61,7 +61,7 @@ export default function AcademicModule({ section, user }: { section: SectionKey;
     }
     setBusy(true); setError(''); setMessage('');
     try {
-      const payload: Record<string, unknown> = { ...draft, schoolId: user.schoolId, updatedAt: serverTimestamp(), updatedBy: user.uid };
+      const payload: DocumentData = { ...draft, schoolId: user.schoolId, updatedAt: serverTimestamp(), updatedBy: user.uid };
       for (const f of config.fields) if (f.type === 'number') payload[f.key] = Number(draft[f.key] || 0);
       if (editing) await updateDoc(doc(db, config.collection, editing), payload);
       else await addDoc(collection(db, config.collection), { ...payload, createdAt: serverTimestamp(), createdBy: user.uid, status: 'active' });
